@@ -1,0 +1,195 @@
+# Rebuild the Next.js patch overlay ZIP with corrected string handling (no f-string conflicts).
+
+import os, zipfile, re, json, pathlib
+
+base = "/mnt/data/miven_next_patch"
+if os.path.exists(base):
+    # clean directory if exists
+    import shutil
+    shutil.rmtree(base)
+os.makedirs(base, exist_ok=True)
+
+raw_phone = "0561414180"
+digits = re.sub(r"\D", "", raw_phone)
+wa_phone = "966" + digits[1:] if digits.startswith("0") else digits
+
+# Create directories
+os.makedirs(os.path.join(base, "pages"), exist_ok=True)
+os.makedirs(os.path.join(base, "styles"), exist_ok=True)
+os.makedirs(os.path.join(base, "components"), exist_ok=True)
+os.makedirs(os.path.join(base, "public/products"), exist_ok=True)
+
+# _document.tsx
+document_tsx = """import { Html, Head, Main, NextScript } from 'next/document'
+
+export default function Document() {
+  return (
+    <Html lang="ar" dir="rtl">
+      <Head />
+      <body>
+        <Main />
+        <NextScript />
+      </body>
+    </Html>
+  )
+}
+"""
+open(os.path.join(base, "pages/_document.tsx"), "w", encoding="utf-8").write(document_tsx)
+
+# globals.css
+globals_css = """
+@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap');
+
+:root{
+  --ink:#fff5f7;
+  --muted:#d9c9c2;
+  --brand:#ff4d94;
+  --brand-2:#e9c8a2;
+  --bg1:#140e10; --bg2:#2a2124;
+}
+
+html, body {
+  font-family: "Tajawal", system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+  background: linear-gradient(180deg,var(--bg1),var(--bg2) 60%,var(--bg1));
+  color: var(--ink);
+  margin: 0;
+}
+
+* { box-sizing:border-box }
+a { color: inherit; text-decoration: none; }
+.rtl { direction: rtl; }
+
+.btn {
+  background: var(--brand);
+  color: #2a2124;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-weight: 800;
+  display: inline-block;
+  border: 0;
+  cursor: pointer;
+}
+
+.card {
+  background: #2b2225;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 18px;
+}
+"""
+open(os.path.join(base, "styles/globals.css"), "w", encoding="utf-8").write(globals_css)
+
+# ProductCard component - format phone via placeholder
+product_card_tsx = """export default function ProductCard({ p }: { p: any }) {
+  const waphone = "__PHONE__";
+  const wa = `https://wa.me/${waphone}?text=${encodeURIComponent("أرغب بشراء: " + p.name)}`;
+  return (
+    <div className="card">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={p.img} alt={p.name} style={{width:"100%",height:260,objectFit:"cover"}} />
+      <div style={{padding:14}}>
+        <div style={{fontSize:12,opacity:.85,border:"1px solid rgba(255,255,255,.18)",display:"inline-block",padding:"4px 8px",borderRadius:999,color:"var(--brand-2)"}}>متوفر</div>
+        <h3 style={{margin:"8px 0 6px"}}>{p.name}</h3>
+        <p style={{opacity:.9,margin:0}}>{p.desc}</p>
+        <div style={{fontWeight:800,marginTop:8,color:"var(--brand-2)"}}>{p.price}</div>
+        <div style={{marginTop:10,display:"flex",gap:10,flexWrap:"wrap"}}>
+          <a className="btn" href={wa} target="_blank" rel="noreferrer">اطلب عبر واتساب</a>
+          <a className="btn" style={{background:"transparent",border:"1px solid rgba(255,255,255,.22)",color:"var(--ink)"}} href="#">تفاصيل</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+""".replace("__PHONE__", wa_phone)
+open(os.path.join(base, "components/ProductCard.tsx"), "w", encoding="utf-8").write(product_card_tsx)
+
+# products page
+products_page_tsx = """import { useEffect, useState } from 'react'
+import ProductCard from '../components/ProductCard'
+
+export default function ProductsPage() {
+  const [items, setItems] = useState<any[]>([])
+  const [q, setQ] = useState("")
+
+  useEffect(() => { fetch('/products.json').then(r=>r.json()).then(setItems) },[])
+  const filtered = items.filter(p => (p.name + " " + p.desc).includes(q))
+
+  return (
+    <main className="rtl container">
+      <header style={{textAlign:"center",margin:"24px auto"}}>
+        <h1 style={{fontSize:42,fontWeight:800,margin:0,
+          background:"linear-gradient(90deg,var(--brand),var(--brand-2))",
+          WebkitBackgroundClip:"text",color:"transparent"}}>المنتجات</h1>
+        <p style={{opacity:.85}}>اختيارات وردي/بيج بطابع ميفن</p>
+        <div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap"}}>
+          <input value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث باسم المنتج..."
+                 style={{background:"#241b1e",border:"1px solid rgba(255,255,255,.12)",color:"var(--ink)",
+                         padding:"10px 12px",borderRadius:12,minWidth:240}} />
+          <button className="btn" onClick={()=>setQ("")}>مسح</button>
+        </div>
+      </header>
+
+      <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(250px,1fr))",gap:16}}>
+        {filtered.map((p:any) => <ProductCard key={p.id} p={p} />)}
+      </section>
+    </main>
+  )
+}
+"""
+open(os.path.join(base, "pages/products.tsx"), "w", encoding="utf-8").write(products_page_tsx)
+
+# products.json
+products = [
+  { "id":"p1", "name":"خاتم طاقة ميفن", "desc":"تصميم متوازن ولمسة فخمة.", "price":"149 ر.س", "img":"/products/p1.jpg" },
+  { "id":"p2", "name":"حُزم بخور مميزة", "desc":"دفء وروائح شرقية.", "price":"69 ر.س",  "img":"/products/p2.jpg" },
+  { "id":"p3", "name":"قلادة حماية",     "desc":"رمزية أنيقة وخامة مريحة.", "price":"179 ر.س", "img":"/products/p3.jpg" },
+  { "id":"p4", "name":"عطر روحي",        "desc":"مزيج عطري ناعم.", "price":"99 ر.س",  "img":"/products/p4.jpg" }
+]
+open(os.path.join(base, "public/products.json"), "w", encoding="utf-8").write(json.dumps(products, ensure_ascii=False, indent=2))
+
+# netlify.toml
+netlify_toml = """
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+"""
+open(os.path.join(base, "netlify.toml"), "w", encoding="utf-8").write(netlify_toml)
+
+# README
+readme = f"""Patch overlay — متجر ميفن (RTL + Pink/Beige)
+
+يشمل:
+- pages/_document.tsx (dir=rtl, lang=ar)
+- styles/globals.css (هوية وردي/بيج + خط Tajawal)
+- components/ProductCard.tsx (زر واتساب → {wa_phone})
+- pages/products.tsx (قائمة وبحث)
+- public/products.json
+- netlify.toml
+
+الاستخدام:
+1) انسخ الملفات فوق مشروع https://github.com/netlify-templates/nextjs-blog-theme
+2) ضع صورك في public/products/ (p1.jpg - p4.jpg) أو عدّل المسارات في public/products.json
+3) npm i && npm run dev ثم افتح /products
+4) انشر على Netlify (Import from Git)."""
+
+open(os.path.join(base, "README.txt"), "w", encoding="utf-8").write(readme)
+
+# Zip
+zip_path = "/mnt/data/miven_next_patch.zip"
+with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
+    for root, _, files in os.walk(base):
+        for f in files:
+            full = os.path.join(root, f)
+            arc = os.path.relpath(full, base)
+            z.write(full, arcname=arc)
+
+zip_path
